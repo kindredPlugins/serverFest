@@ -6,6 +6,8 @@ import at.gaderman.serverFest.fests.arenas.ArenaInstance;
 import at.gaderman.serverFest.fests.arenas.ArenaLayout;
 import at.gaderman.serverFest.fests.game.FestGame;
 import at.gaderman.serverFest.fests.game.GameType;
+import at.gaderman.serverFest.fests.game.implementations.tournament.pvp.PVPKit;
+import at.gaderman.serverFest.fests.game.implementations.tournament.pvp.PVPKitVoteGUI;
 import at.gaderman.serverFest.fests.game.interfaces.FestPlayerData;
 import at.gaderman.serverFest.fests.game.triggers.action.PlayerDeathTrigger;
 import at.gaderman.serverFest.fests.game.triggers.damage.PlayerDamageTrigger;
@@ -14,13 +16,14 @@ import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerInventoryClick
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerPickupItemTrigger;
 import at.gaderman.serverFest.fests.game.triggers.prefabs.NoBlockManipulationPrefab;
 import at.gaderman.serverFest.fests.items.FestItemProvider;
+import at.gaderman.serverFest.utils.ItemUtils;
+import at.gaderman.serverFest.utils.TitleAnimations;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.title.TitlePart;
 import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -31,7 +34,6 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -40,6 +42,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
+import javax.xml.crypto.dsig.keyinfo.KeyInfo;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
@@ -52,6 +55,10 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     private int arenasUsedForRound;
     private boolean isBattlePhase;
+
+    private PVPKit kit;
+    private final PVPKitVoteGUI kitVoteGUI = new PVPKitVoteGUI();
+    private final ItemStack kitVoteItem = createKitVoteItem();
 
     public PVPTournament(Fest fest, ArenaInstance arenaInstance) {
         super(fest, arenaInstance);
@@ -77,14 +84,32 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
     }
 
     @Override
+    public void onPlayersJoinedWorld() {
+        super.onPlayersJoinedWorld();
+        fest.participants().forEach(participant -> {
+            participant.getInventory().setItem(0, kitVoteItem);
+        });
+    }
+
+    @Override
     protected Component startTitle() {
         return Component.text("Waiting...", NamedTextColor.GOLD);
     }
 
     @Override
     protected void onCountdownComplete() {
-        startFaceOffs();
-        fest.participants().forEach(this::addActionBarSchedule);
+        fest.participants().forEach(participant -> participant.getInventory().clear());
+        kit = kitVoteGUI.obtainWinningKit();
+
+        TitleAnimations.spreadFromCenter(kit.displayName(), fest.participants(), 20, 80);
+        fest.participants().forEach(participant -> {
+            participant.playSound(participant, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 1f, 1f);
+        });
+
+        Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+            startFaceOffs();
+            fest.participants().forEach(this::addActionBarSchedule);
+        }, 80);
     }
 
     @Override
@@ -120,7 +145,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     private final Map<FaceOff, Arena> arenaPerDuelMap = new HashMap<>();
 
-    //TODO: for testing purposes to be able to play alone, remote later
+    // used in testing purposes and to allow a dev test by artifically increasing the arenas to generate
     private int bonusFaceOffs;
 
     private void groupIntoFaceOffs() {
@@ -315,8 +340,20 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     //endregion
 
-    //region Player Options
+    //region Kit Vote
 
+    private ItemStack createKitVoteItem() {
+        return ItemUtils.createWithBasicName(Material.CHEST, Component.text("Vote for a Kit", NamedTextColor.GOLD));
+    }
+
+    private void onVoteInteract(Player player) {
+        player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1f);
+        kitVoteGUI.openInventory(player);
+    }
+
+    //endregion
+
+    //region Player Options
 
     @Override
     public void onLeave(Player player) {
@@ -373,17 +410,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     private void quipWithKit(Player player) {
         resetPlayer(player);
-
-        //TODO: add some sort of kit object or something that decides the kit which implements filing inv
-        PlayerInventory inv = player.getInventory();
-        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-        sword.addEnchantment(Enchantment.SHARPNESS, 2);
-        inv.setItem(0, sword);
-
-        inv.setHelmet(ItemStack.of(Material.DIAMOND_HELMET));
-        inv.setChestplate(ItemStack.of(Material.DIAMOND_CHESTPLATE));
-        inv.setLeggings(ItemStack.of(Material.DIAMOND_LEGGINGS));
-        inv.setBoots(ItemStack.of(Material.DIAMOND_BOOTS));
+        kit.equipPlayer(player);
     }
 
     private void playWinDuel(Player winner) {
@@ -718,11 +745,17 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         if (!event.getAction().isRightClick())
             return;
 
-        if (item == null || !item.equals(FestItemProvider.SPEC_COMPASS))
+        if (item == null)
             return;
 
-        new ArenaSpectateGUI(this, activeFaceOffs).openInventory(player);
-        player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1.45f);
+        if (item.equals(kitVoteItem)) {
+            event.setCancelled(true);
+            onVoteInteract(player);
+
+        } else if (item.equals(FestItemProvider.SPEC_COMPASS)) {
+            new ArenaSpectateGUI(this, activeFaceOffs).openInventory(player);
+            player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1.45f);
+        }
     }
 
     @Override
