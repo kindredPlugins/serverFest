@@ -11,6 +11,7 @@ import at.gaderman.serverFest.fests.schedule.FixedDateScheduled;
 import at.gaderman.serverFest.fests.schedule.RecurringDateScheduled;
 import at.gaderman.serverFest.fests.schedule.ScheduledFest;
 import at.gaderman.serverFest.gui.ActionInventory;
+import at.gaderman.serverFest.gui.input.NumericPlayerInput;
 import at.gaderman.serverFest.utils.ItemUtils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -200,15 +201,17 @@ public class FestCreationGUI extends ActionInventory {
             defineInventoryAction(REWARD_SLOT, event -> {
                 if (!(event.getWhoClicked() instanceof Player player)) return;
 
-                int increment = event.isRightClick() ? -1 : 1;
-                if (event.isShiftClick()) increment *= 10;
+                new NumericPlayerInput(player, input -> {
+                    if (input.isEmpty()) return;
 
-                double value = winnerReward + increment;
-                player.playSound(player, value >= 0 ? Sound.ENTITY_CHICKEN_EGG : Sound.ENTITY_ITEM_BREAK, 1, 1);
+                    double value = input.get();
+                    winnerReward = Math.max(value, 0);
 
-                winnerReward = Math.max(value, 0);
+                    updateWinnerReward();
 
-                updateWinnerReward();
+                    player.closeInventory();
+                    openInventory(player);
+                });
             });
         }
 
@@ -288,7 +291,7 @@ public class FestCreationGUI extends ActionInventory {
         updateMinPlayerCount();
         updateMaxPlayerCount();
 
-        if(hasWinnerReward)
+        if (hasWinnerReward)
             updateWinnerReward();
 
         updateRecurring();
@@ -391,14 +394,17 @@ public class FestCreationGUI extends ActionInventory {
     }
 
     private void updateWinnerReward() {
-        inventory.setItem(REWARD_SLOT, ItemUtils.createBasicUIItem(Material.SUNFLOWER,
+        ItemStack item = ItemUtils.createBasicUIItem(Material.SUNFLOWER,
                 Component.text("Reward: ", NamedTextColor.GRAY)
                         .append(Component.text(String.valueOf(winnerReward), NamedTextColor.GOLD)),
                 ItemUtils.applyDefaultLoreStyle(
                         Component.text(ServerFest.getPlugin().getEconomy().currencyNamePlural(), NamedTextColor.YELLOW)
                                 .append(Component.text(" handed out to the winner(s)", NamedTextColor.WHITE))
-                )
-        ));
+                ));
+
+        item.editMeta(meta -> meta.setEnchantmentGlintOverride(winnerReward > 0));
+
+        inventory.setItem(REWARD_SLOT, item);
     }
 
     private void updateRecurring() {

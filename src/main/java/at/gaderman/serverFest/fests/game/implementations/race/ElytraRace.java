@@ -50,7 +50,7 @@ public class ElytraRace extends RaceGame<ElytraRaceArenaLayout> implements Playe
     @Override
     public Location determineOrigin() {
         Location origin = super.determineOrigin();
-        origin.setY(Math.max(fest.world().getHighestBlockYAt(origin), 100));
+        origin.setY(Math.min(Math.max(fest.world().getHighestBlockYAt(origin) + 20, 100), origin.getWorld().getMaxHeight() - 5));
         return origin;
     }
 
