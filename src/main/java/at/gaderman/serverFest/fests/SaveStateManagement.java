@@ -56,6 +56,7 @@ public class SaveStateManagement {
      * Can be passed a {@link DuelBet} which saves and separates the bet
      */
     public static void savePlayerState(Player player, @Nullable DuelBet duelBet) {
+        player.closeInventory();
         player.saveData();
 
         Inventory enderChest = player.getEnderChest();
