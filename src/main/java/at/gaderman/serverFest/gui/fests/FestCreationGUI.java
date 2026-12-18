@@ -402,7 +402,11 @@ public class FestCreationGUI extends ActionInventory {
                                 .append(Component.text(" handed out to the winner(s)", NamedTextColor.WHITE))
                 ));
 
-        item.editMeta(meta -> meta.setEnchantmentGlintOverride(winnerReward > 0));
+        item.editMeta(meta -> {
+            meta.setEnchantmentGlintOverride(winnerReward > 0);
+            meta.setMaxStackSize(99);
+        });
+        item.setAmount((int) Math.clamp(winnerReward, 1, 99));
 
         inventory.setItem(REWARD_SLOT, item);
     }

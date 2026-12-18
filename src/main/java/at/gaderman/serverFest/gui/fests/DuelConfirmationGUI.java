@@ -69,8 +69,6 @@ public class DuelConfirmationGUI extends ActionInventory {
     private void initInv() {
         fillWithFillItem();
 
-        //inventory.setItem(4, duelIcon());
-
         inventory.setItem(CHALLENGER_ACCEPT_SLOT - 9, playerHead(challenger));
         inventory.setItem(OPPONENT_ACCEPT_SLOT - 9, playerHead(opponent));
 
@@ -90,7 +88,7 @@ public class DuelConfirmationGUI extends ActionInventory {
             opponentAccepted = false;
             updateAcceptance();
 
-            List.of(challenger, opponent).forEach(player -> player.playSound(player, Sound.ENTITY_CHICKEN_EGG, 1f, 1f));
+            both().forEach(player -> player.playSound(player, Sound.ENTITY_CHICKEN_EGG, 1f, 1f));
         });
 
         updateAcceptance();
@@ -104,8 +102,10 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
 
             challengerAccepted = !challengerAccepted;
-            List.of(challenger, opponent).forEach(listener -> listener.playSound(player, challengerAccepted ?
-                    Sound.BLOCK_NOTE_BLOCK_PLING : Sound.BLOCK_NOTE_BLOCK_BASS, 1f, challengerAccepted ? 1f : 2f));
+            both().forEach(both -> {
+                if(challengerAccepted) playAcceptSound(both);
+                else playRevokeSound(both);
+            });
 
             updateAcceptance();
         });
@@ -119,8 +119,10 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
 
             opponentAccepted = !opponentAccepted;
-            List.of(challenger, opponent).forEach(listener -> listener.playSound(player, opponentAccepted ?
-                    Sound.BLOCK_NOTE_BLOCK_PLING : Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 1f));
+            both().forEach(both -> {
+                if(opponentAccepted) playAcceptSound(both);
+                else playRevokeSound(both);
+            });
 
             updateAcceptance();
         });
@@ -148,6 +150,17 @@ public class DuelConfirmationGUI extends ActionInventory {
                 if (isChallenger && !player.equals(challenger)) return;
                 if (!isChallenger && !player.equals(opponent)) return;
 
+                if (isChallenger && challengerAccepted){
+                    playRevokeSound(other(player));
+                    challengerAccepted = false;
+                }
+                else if(!isChallenger && opponentAccepted){
+                    playRevokeSound(other(player));
+                    opponentAccepted = false;
+                }
+
+                updateAcceptance();
+
                 new NumericPlayerInput(player, input -> {
                     try {
                         if (input.isEmpty()) return;
@@ -156,9 +169,11 @@ public class DuelConfirmationGUI extends ActionInventory {
 
                         if (!economy.has(player, value)) {
                             player.playSound(player, Sound.ENTITY_ITEM_BREAK, 1f, 0.5f);
+                            playCurrencyChangeSound(other(player));
+
                             value = Math.max(0, economy.getBalance(player));
                         } else {
-                            player.playSound(player, Sound.BLOCK_NETHER_GOLD_ORE_BREAK, 1f, 1f);
+                            both().forEach(DuelConfirmationGUI::playCurrencyChangeSound);
                         }
 
                         if (isChallenger) challengerCurrencyBet = value;
@@ -169,8 +184,10 @@ public class DuelConfirmationGUI extends ActionInventory {
                     } finally {
                         nonCancelFlag = true;
                         player.closeInventory();
-                        openInventory(player);
                         nonCancelFlag = false;
+
+                        if (!cancelled)
+                            openInventory(player);
                     }
                 });
             };
@@ -181,6 +198,8 @@ public class DuelConfirmationGUI extends ActionInventory {
     }
 
     //endregion
+
+    //region Helper
 
     private void updateAcceptance() {
         inventory.setItem(CHALLENGER_ACCEPT_SLOT, obtainAcceptItem(challenger, challengerAccepted));
@@ -257,6 +276,17 @@ public class DuelConfirmationGUI extends ActionInventory {
         }
     }
 
+    private List<Player> both() {
+        return List.of(challenger, opponent);
+    }
+
+    private Player other(Player player) {
+        if (player.equals(challenger)) return opponent;
+        else return challenger;
+    }
+
+    //endregion
+
     //region Items
 
     private ItemStack playerHead(Player player) {
@@ -307,8 +337,25 @@ public class DuelConfirmationGUI extends ActionInventory {
                     Component.text("Click to enter value", NamedTextColor.YELLOW)));
 
             meta.setEnchantmentGlintOverride(amount > 0);
+            meta.setMaxStackSize(99);
         });
         return item;
+    }
+
+    //endregion
+
+    //region UX
+
+    private static void playAcceptSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1f);
+    }
+
+    private static void playRevokeSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NOTE_BLOCK_BASS, 2f, 1.1f);
+    }
+
+    private static void playCurrencyChangeSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NETHER_GOLD_ORE_BREAK, 1f, 1f);
     }
 
     //endregion
@@ -477,6 +524,8 @@ public class DuelConfirmationGUI extends ActionInventory {
 
         inventory.close();
         List.of(challenger, opponent).forEach(player -> {
+            player.closeInventory();
+
             player.sendMessage(ServerFest.CHAT_PREFIX.append(Component.text("Duel cancelled", NamedTextColor.RED)));
             player.playSound(player, Sound.ENTITY_WITHER_HURT, 1f, 2f);
         });
