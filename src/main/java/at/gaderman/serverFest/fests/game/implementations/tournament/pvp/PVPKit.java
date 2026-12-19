@@ -46,6 +46,17 @@ public enum PVPKit {
         return ItemUtils.applyDefaultLoreStyle(description);
     }
 
+    public int battleDuration(){
+        return switch (this){
+            case UHC -> 60;
+            default -> 30;
+        } * 20;
+    }
+
+    public boolean hasRegeneration(){
+        return this != UHC;
+    }
+
     public void equipPlayer(Player player) {
         PlayerInventory inventory = player.getInventory();
 
@@ -62,7 +73,6 @@ public enum PVPKit {
             }
             case SHIELD_PVP -> {
                 ItemStack axe = new ItemStack(Material.DIAMOND_AXE);
-                axe.addEnchantment(Enchantment.SHARPNESS, 5);
                 inventory.setItem(0, axe);
                 inventory.setItemInOffHand(ItemStack.of(Material.SHIELD));
 
@@ -73,30 +83,30 @@ public enum PVPKit {
             }
             case UHC -> {
                 ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-                sword.addEnchantment(Enchantment.SHARPNESS, 5);
+                sword.addEnchantment(Enchantment.SHARPNESS, 4);
                 inventory.setItem(0, sword);
 
                 ItemStack bow = new ItemStack(Material.BOW);
-                bow.addEnchantment(Enchantment.POWER, 5);
-                bow.addEnchantment(Enchantment.INFINITY, 1);
+                bow.addEnchantment(Enchantment.POWER, 1);
                 inventory.setItem(1, bow);
+                inventory.setItem(9, ItemStack.of(Material.ARROW, 8));
 
                 inventory.setItem(2, ItemStack.of(Material.GOLDEN_APPLE, 3));
-                inventory.setItem(6, ItemStack.of(Material.WATER_BUCKET));
-                inventory.setItem(7, ItemStack.of(Material.LAVA_BUCKET));
-                inventory.setItem(8, ItemStack.of(Material.COOKED_BEEF, 64));
-                inventory.setItem(9, ItemStack.of(Material.ARROW));
+                inventory.setItem(3, ItemStack.of(Material.WATER_BUCKET));
+                inventory.setItem(4, ItemStack.of(Material.LAVA_BUCKET));
 
-                inventory.setHelmet(withEnchant(ItemStack.of(Material.DIAMOND_HELMET), Enchantment.PROTECTION, 4));
-                inventory.setChestplate(withEnchant(ItemStack.of(Material.DIAMOND_CHESTPLATE), Enchantment.PROTECTION, 4));
-                inventory.setLeggings(withEnchant(ItemStack.of(Material.DIAMOND_LEGGINGS), Enchantment.PROTECTION, 4));
-                inventory.setBoots(withEnchant(ItemStack.of(Material.DIAMOND_BOOTS), Enchantment.PROTECTION, 4));
+                inventory.setHelmet(withEnchant(ItemStack.of(Material.DIAMOND_HELMET), Enchantment.PROTECTION, 3));
+                inventory.setChestplate(withEnchant(ItemStack.of(Material.DIAMOND_CHESTPLATE), Enchantment.PROTECTION, 3));
+                inventory.setLeggings(withEnchant(ItemStack.of(Material.DIAMOND_LEGGINGS), Enchantment.PROTECTION, 2));
+                inventory.setBoots(withEnchant(ItemStack.of(Material.DIAMOND_BOOTS), Enchantment.PROTECTION, 3));
             }
             case SURVIVAL -> {
                 inventory.setItem(0, ItemStack.of(Material.DIAMOND_SWORD));
                 inventory.setItem(1, withEnchant(ItemStack.of(Material.CROSSBOW), Enchantment.QUICK_CHARGE, 2));
-                //TODO: version safety!!
-                inventory.setItem(2, withEnchant(ItemStack.of(Material.STONE_SPEAR), Enchantment.LUNGE, 3));
+
+                if(Material.getMaterial("STONE_SPEAR") != null)
+                    inventory.setItem(2, withEnchant(ItemStack.of(Material.STONE_SPEAR), Enchantment.LUNGE, 3));
+
                 inventory.setItem(7, ItemStack.of(Material.ARROW, 8));
                 inventory.setItem(8, ItemStack.of(Material.COOKED_CHICKEN, 8));
 

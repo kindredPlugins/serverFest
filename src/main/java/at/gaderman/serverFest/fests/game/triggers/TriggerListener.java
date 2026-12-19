@@ -13,6 +13,7 @@ import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerDropItemTrigge
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerInventoryClickTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerPickupItemTrigger;
 import at.gaderman.serverFest.fests.game.triggers.passive.FoodLevelChangeTrigger;
+import at.gaderman.serverFest.fests.game.triggers.passive.PlayerRegainHealthTrigger;
 import at.gaderman.serverFest.fests.game.triggers.projectiles.PlayerProjectileHitTrigger;
 import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import org.bukkit.Bukkit;
@@ -243,6 +244,20 @@ public class TriggerListener implements Listener {
             return;
 
         foodLevelChangeTrigger.onFoodLevelChange(event, player);
+    }
+
+    @EventHandler
+    public void onPlayerRegainHealth(EntityRegainHealthEvent event) {
+        if (!(fest.game() instanceof PlayerRegainHealthTrigger playerRegainHealthTrigger))
+            return;
+
+        if(!(event.getEntity() instanceof Player player))
+            return;
+
+        if (!fest.participantUUIDs().contains(player.getUniqueId()))
+            return;
+
+        playerRegainHealthTrigger.onPlayerRegainHealth(event, player);
     }
 
     //endregion

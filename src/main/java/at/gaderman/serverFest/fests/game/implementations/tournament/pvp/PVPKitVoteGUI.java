@@ -50,7 +50,7 @@ public class PVPKitVoteGUI extends ActionInventory {
 
                 voteMap.put(player.getUniqueId(), kit);
                 player.playSound(player, Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1f);
-                player.sendMessage(Component.text("You voted for ")
+                player.sendActionBar(Component.text("You voted for ", NamedTextColor.WHITE)
                         .append(kit.displayName()));
                 player.closeInventory();
                 updateItems();

@@ -23,9 +23,14 @@ public final class TitleAnimations {
     private record StyledChar(String text, Style style) {
     }
 
+    public static ScheduledTask spreadFromCenter(Component text, Collection<Player> players,
+                                                 int durationTicks, int holdTicks) {
+        return spreadFromCenter(text, Component.empty(), players, durationTicks, holdTicks);
+    }
+
     /// Reveals `text` from the middle outward over `durationTicks`,
     /// then holds the full text for `holdTicks`.
-    public static ScheduledTask spreadFromCenter(Component text, Collection<Player> players,
+    public static ScheduledTask spreadFromCenter(Component text, Component subtitle, Collection<Player> players,
                                                  int durationTicks, int holdTicks) {
         List<StyledChar> chars = flatten(text);
         int n = chars.size();
@@ -48,7 +53,7 @@ public final class TitleAnimations {
         final int[] frame = {0};
         return Bukkit.getGlobalRegionScheduler().runAtFixedRate(ServerFest.getPlugin(), task -> {
             boolean last = frame[0] == frames.size() - 1;
-            Title title = Title.title(frames.get(frame[0]), Component.empty(), last ? finalTimes : times);
+            Title title = Title.title(frames.get(frame[0]), subtitle, last ? finalTimes : times);
 
             List<Player> online = new ArrayList<>(targets.size());
             for (UUID id : targets) {

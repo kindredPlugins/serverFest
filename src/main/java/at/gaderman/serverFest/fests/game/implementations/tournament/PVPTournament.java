@@ -14,6 +14,7 @@ import at.gaderman.serverFest.fests.game.triggers.damage.PlayerDamageTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerDropItemTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerInventoryClickTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerPickupItemTrigger;
+import at.gaderman.serverFest.fests.game.triggers.passive.PlayerRegainHealthTrigger;
 import at.gaderman.serverFest.fests.game.triggers.prefabs.NoBlockManipulationPrefab;
 import at.gaderman.serverFest.fests.items.FestItemProvider;
 import at.gaderman.serverFest.utils.ItemUtils;
@@ -29,6 +30,7 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -42,13 +44,13 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
-import javax.xml.crypto.dsig.keyinfo.KeyInfo;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManipulationPrefab,
-        PlayerDamageTrigger, PlayerDeathTrigger, PlayerPickupItemTrigger, PlayerDropItemTrigger, PlayerInventoryClickTrigger {
+        PlayerDamageTrigger, PlayerDeathTrigger, PlayerPickupItemTrigger, PlayerDropItemTrigger,
+        PlayerInventoryClickTrigger, PlayerRegainHealthTrigger {
 
     private final List<FaceOff> activeFaceOffs = new ArrayList<>();
     private final List<Arena> arenas = new ArrayList<>();
@@ -88,12 +90,18 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         super.onPlayersJoinedWorld();
         fest.participants().forEach(participant -> {
             participant.getInventory().setItem(0, kitVoteItem);
+            participant.sendActionBar(Component.text("Vote for your preferred kit", NamedTextColor.GOLD));
         });
     }
 
     @Override
     protected Component startTitle() {
-        return Component.text("Waiting...", NamedTextColor.GOLD);
+        return Component.text("Choosing Kit...", NamedTextColor.GRAY);
+    }
+
+    @Override
+    protected int countdownSeconds() {
+        return 15;
     }
 
     @Override
@@ -101,7 +109,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         fest.participants().forEach(participant -> participant.getInventory().clear());
         kit = kitVoteGUI.obtainWinningKit();
 
-        TitleAnimations.spreadFromCenter(kit.displayName(), fest.participants(), 20, 80);
+        TitleAnimations.spreadFromCenter(kit.displayName(), Component.text("Chosen Kit", NamedTextColor.GRAY), fest.participants(), 20, 80);
         fest.participants().forEach(participant -> {
             participant.playSound(participant, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 1f, 1f);
         });
@@ -141,11 +149,16 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         firework.setFireworkMeta(meta);
     }
 
+    @Override
+    protected @NonNull FestPlayerData createPlayerData(UUID uuid) {
+        return new TournamentData(uuid);
+    }
+
     //region Organization
 
     private final Map<FaceOff, Arena> arenaPerDuelMap = new HashMap<>();
 
-    // used in testing purposes and to allow a dev test by artifically increasing the arenas to generate
+    // used in testing purposes and to allow a dev test by artificially increasing the arenas to generate
     private int bonusFaceOffs;
 
     private void groupIntoFaceOffs() {
@@ -276,11 +289,10 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         }
     }
 
-    private static final int BATTLE_TIME = 30 * 20;
     private int remainingBattleTicks;
 
     private void startBattlePhase() {
-        remainingBattleTicks = BATTLE_TIME;
+        remainingBattleTicks = kit.battleDuration();
 
         //TODO: add proper folia regions for players themselves
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(ServerFest.getPlugin(), task -> {
@@ -290,9 +302,9 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
                     Player loser = null;
 
                     if (faceOff.player1.getHealth() > faceOff.player2.getHealth())
-                        loser = faceOff.player1;
-                    else if (faceOff.player2.getHealth() > faceOff.player1.getHealth())
                         loser = faceOff.player2;
+                    else if (faceOff.player2.getHealth() > faceOff.player1.getHealth())
+                        loser = faceOff.player1;
 
                     if (loser != null) {
                         loser.kill();
@@ -456,6 +468,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         player.setHealth(20);
         player.setSaturation(4);
         player.setFoodLevel(20);
+        player.setArrowsInBody(0);
 
         if (stateOf(player) == PlayerTournamentState.SPECTATOR)
             changeIntoSpectator(player);
@@ -547,9 +560,9 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         });
     }
 
-    private static final int ARENA_WIDTH = 11;
-    private static final int ARENA_LENGTH = 25;
-    private static final int ARENA_HEIGHT = 7;
+    private static final int ARENA_WIDTH = 17;
+    private static final int ARENA_LENGTH = 31;
+    private static final int ARENA_HEIGHT = 9;
     private static final int GALLERY_WIDTH = 5;
     private static final int HUB_WIDTH = ARENA_WIDTH + GALLERY_WIDTH;
     private static final int HUB_LENGTH = ARENA_LENGTH;
@@ -782,6 +795,14 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         event.setCancelled(true);
     }
 
+    @Override
+    public void onPlayerRegainHealth(EntityRegainHealthEvent event, Player player) {
+        if (kit == null) return;
+
+        if (event.getRegainReason() == EntityRegainHealthEvent.RegainReason.SATIATED)
+            event.setCancelled(!kit.hasRegeneration());
+    }
+
     //endregion
 
     //region Helpers
@@ -801,10 +822,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     //endregion
 
-    @Override
-    protected @NonNull FestPlayerData createPlayerData(UUID uuid) {
-        return new TournamentData(uuid);
-    }
+    //region Records
 
     public record FaceOff(Player player1, Player player2) {
         public List<Player> players() {
@@ -818,4 +836,6 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     public record Arena(Location player1Spawn, Location player2Spawn, Location spectatorPoint) {
     }
+
+    //endregion
 }
