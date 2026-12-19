@@ -25,9 +25,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.title.TitlePart;
 import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.entity.Firework;
-import org.bukkit.entity.Item;
-import org.bukkit.entity.Player;
+import org.bukkit.entity.*;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
@@ -203,6 +201,8 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
     }
 
     private void startFaceOffs() {
+        fest.resetTimeout();
+
         if (checkIfFaceOffWinnerIsAlreadyDecided())
             return;
 
@@ -244,7 +244,18 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
      * Handles removing an active faceOff in a way where it will automatically trigger the next round if it was the last to finish
      */
     private void finishFaceOff(FaceOff faceOff) {
+        fest.resetTimeout();
         activeFaceOffs.remove(faceOff);
+
+        int teleportDelay = 20;
+
+        Arena arena = arenaPerDuelMap.get(faceOff);
+        if(arena != null){
+            Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+                if(isRunning())
+                    cleanArena(arena);
+            }, teleportDelay + 1);
+        }
 
         faceOff.activePlayers(fest).forEach(both -> {
             both.getScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
@@ -254,7 +265,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
                 resetPlayer(both);
                 both.getInventory().setItem(0, FestItemProvider.SPEC_COMPASS);
                 both.teleportAsync(fest.origin().toCenterLocation());
-            }, null, 20);
+            }, null, teleportDelay);
         });
 
         if (activeFaceOffs.isEmpty()) {
@@ -296,6 +307,11 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
         //TODO: add proper folia regions for players themselves
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(ServerFest.getPlugin(), task -> {
+            if(!isRunning()){
+                task.cancel();
+                return;
+            }
+
             if (remainingBattleTicks <= 0) {
 
                 activeFaceOffs.stream().toList().forEach(faceOff -> {
@@ -649,7 +665,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
             Location spawnTwo = origin.clone().add(xOffset, 1, ARENA_LENGTH * 0.2).toCenterLocation();
             spawnOne.setYaw(180);
 
-            arenas.add(new Arena(spawnOne, spawnTwo, spectatorPoint));
+            arenas.add(new Arena(origin.clone(), spawnOne, spawnTwo, spectatorPoint));
 
             for (int x = 0; x < ARENA_WIDTH; x++) {
                 for (int z = 0; z < ARENA_LENGTH; z++) {
@@ -708,6 +724,64 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
                         .append(Component.text(arenas.size(), NamedTextColor.GOLD))
                         .append(Component.text(" / " + activeFaceOffs.size(), NamedTextColor.GRAY))
                 , (float) arenas.size() / activeFaceOffs.size());
+    }
+
+    private CompletableFuture<Void> cleanArena(Arena arena) {
+        Location origin = arena.origin();
+        World world = origin.getWorld();
+
+        int minX = origin.getBlockX() + 1;
+        int maxX = origin.getBlockX() + ARENA_WIDTH - 2;
+        int minZ = origin.getBlockZ() + 1;
+        int maxZ = origin.getBlockZ() + ARENA_LENGTH - 2;
+        int minY = origin.getBlockY() + 1;
+        int maxY = origin.getBlockY() + ARENA_HEIGHT - 2;
+
+        List<CompletableFuture<Void>> tasks = new ArrayList<>();
+
+        for (int chunkX = Math.floorDiv(minX, 16); chunkX <= Math.floorDiv(maxX, 16); chunkX++) {
+            for (int chunkZ = Math.floorDiv(minZ, 16); chunkZ <= Math.floorDiv(maxZ, 16); chunkZ++) {
+                int fromX = Math.max(minX, chunkX * 16), toX = Math.min(maxX, chunkX * 16 + 15);
+                int fromZ = Math.max(minZ, chunkZ * 16), toZ = Math.min(maxZ, chunkZ * 16 + 15);
+
+                CompletableFuture<Void> cleanTask = new CompletableFuture<>();
+                tasks.add(cleanTask);
+
+                int finalChunkX = chunkX;
+                int finalChunkZ = chunkZ;
+                Bukkit.getRegionScheduler().run(ServerFest.getPlugin(), world, chunkX, chunkZ, _ -> {
+                    try {
+                        for (int x = fromX; x <= toX; x++) {
+                            for (int z = fromZ; z <= toZ; z++) {
+                                for (int y = minY; y <= maxY; y++) {
+                                    Block block = world.getBlockAt(x, y, z);
+                                    if (!block.getType().isAir())
+                                        block.setType(Material.AIR, false);
+                                }
+                            }
+                        }
+
+                        for (Entity entity : world.getChunkAt(finalChunkX, finalChunkZ).getEntities()) {
+                            if (!(entity instanceof Item || entity instanceof Projectile
+                                    || entity instanceof AreaEffectCloud || entity instanceof TNTPrimed
+                                    || entity instanceof FallingBlock))
+                                continue;
+
+                            Location loc = entity.getLocation();
+                            if (loc.getX() >= minX && loc.getX() < maxX + 1
+                                    && loc.getZ() >= minZ && loc.getZ() < maxZ + 1
+                                    && loc.getY() >= minY && loc.getY() < maxY + 1)
+                                entity.remove();
+                        }
+                        cleanTask.complete(null);
+                    } catch (Throwable t) {
+                        cleanTask.completeExceptionally(t);
+                    }
+                });
+            }
+        }
+
+        return CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new));
     }
 
     //endregion
@@ -834,7 +908,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         }
     }
 
-    public record Arena(Location player1Spawn, Location player2Spawn, Location spectatorPoint) {
+    public record Arena(Location origin, Location player1Spawn, Location player2Spawn, Location spectatorPoint) {
     }
 
     //endregion

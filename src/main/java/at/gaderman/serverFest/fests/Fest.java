@@ -322,13 +322,36 @@ public class Fest {
         });
     }
 
+    private static Location adjustLocationToCenterOfChunk(Location location) {
+        int centerX = (location.getChunk().getX() << 4) + 8;
+        int centerZ = (location.getChunk().getZ() << 4) + 8;
+
+        location.setX(centerX + 0.5);
+        location.setZ(centerZ + 0.5);
+        return location;
+    }
+
+    //endregion
+
+    //region Timeout
+
+    /// Resets the fest timeout task
+    public void resetTimeout(){
+        if(maxTimeTask != null)
+            maxTimeTask.cancel();
+
+        scheduleMaxTimeTask();
+    }
+
     private void scheduleMaxTimeTask() {
         int warnTime = 30;
 
         maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+            if(!game.isRunning()) return;
+
             participants().forEach(participant -> {
                 participant.playSound(participant, Sound.ENTITY_WITHER_AMBIENT, 1f, 0.3f);
-                participant.sendMessage(Component.text("This fest will terminate in 30 seconds due to lasting too long", NamedTextColor.RED));
+                participant.sendMessage(Component.text("This fest will terminate in 30 seconds if no meaningful event happens due to lasting too long", NamedTextColor.RED));
             });
 
             maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
@@ -338,25 +361,16 @@ public class Fest {
                 if (!game.isRunning())
                     return;
 
-                ServerFest.getPlugin().getLogger().info("Fest " + uuid + " was forcefully stopped as it lasted longer than 5 minutes");
+                ServerFest.getPlugin().getLogger().info("Fest " + uuid + " was forcefully stopped as it remained inactive for too long");
                 List<Player> participants = participants();
                 game.stop();
 
                 participants.forEach(participant -> {
                     participant.playSound(participant, Sound.ENTITY_WITHER_DEATH, 1f, 0.3f);
-                    participant.sendMessage(Component.text("Terminated this fest as it took over 5 minutes to complete.", NamedTextColor.RED));
+                    participant.sendMessage(Component.text("Terminated this fest as it remained inactive for too long.", NamedTextColor.RED));
                 });
             }, warnTime * 20);
         }, (GeneralConfig.getInstance().maxFestDuration() - warnTime) * 20L);
-    }
-
-    private static Location adjustLocationToCenterOfChunk(Location location) {
-        int centerX = (location.getChunk().getX() << 4) + 8;
-        int centerZ = (location.getChunk().getZ() << 4) + 8;
-
-        location.setX(centerX + 0.5);
-        location.setZ(centerZ + 0.5);
-        return location;
     }
 
     //endregion

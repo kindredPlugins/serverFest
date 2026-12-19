@@ -89,7 +89,7 @@ public enum PVPKit {
                 ItemStack bow = new ItemStack(Material.BOW);
                 bow.addEnchantment(Enchantment.POWER, 1);
                 inventory.setItem(1, bow);
-                inventory.setItem(9, ItemStack.of(Material.ARROW, 8));
+                inventory.setItem(8, ItemStack.of(Material.ARROW, 8));
 
                 inventory.setItem(2, ItemStack.of(Material.GOLDEN_APPLE, 3));
                 inventory.setItem(3, ItemStack.of(Material.WATER_BUCKET));
