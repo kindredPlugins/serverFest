@@ -11,11 +11,11 @@ import at.gaderman.serverFest.fests.duel.DuelBet;
 import at.gaderman.serverFest.fests.game.FestGame;
 import at.gaderman.serverFest.fests.game.GameType;
 import at.gaderman.serverFest.fests.game.triggers.TriggerListener;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.management.WorldManager;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -306,15 +306,15 @@ public class Fest {
 
     private void registerRewardCallback() {
         this.game.addWinnerCallback(winners -> {
-            Economy economy = ServerFest.getPlugin().getEconomy();
-            if (economy == null || winners.isEmpty()) return;
+            Wallet wallet = ServerFest.getPlugin().getWallet();
+            if (wallet == null || winners.isEmpty()) return;
 
             double rewardSplit = winnerReward / winners.size();
             winners.forEach(winner -> {
-                economy.depositPlayer(winner, rewardSplit);
+                wallet.depositPlayer(winner, rewardSplit);
                 winner.sendMessage(ServerFest.CHAT_PREFIX
                         .append(Component.text("Received ", NamedTextColor.WHITE))
-                        .append(Component.text(economy.format(rewardSplit), NamedTextColor.GOLD))
+                        .append(Component.text(wallet.format(rewardSplit), NamedTextColor.GOLD))
                         .append(Component.text(" as reward for winning", NamedTextColor.WHITE))
                 );
                 winner.playSound(winner, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);

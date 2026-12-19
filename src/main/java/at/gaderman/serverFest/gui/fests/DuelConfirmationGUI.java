@@ -9,11 +9,11 @@ import at.gaderman.serverFest.fests.duel.DuelQueueManager;
 import at.gaderman.serverFest.fests.game.GameType;
 import at.gaderman.serverFest.gui.ActionInventory;
 import at.gaderman.serverFest.gui.input.NumericPlayerInput;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.utils.ItemUtils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -79,7 +79,7 @@ public class DuelConfirmationGUI extends ActionInventory {
             if (nextSlot >= GameType.values().length)
                 gameType = null;
             else if (nextSlot < 0)
-                gameType = GameType.values()[GameType.values().length - 1];
+                gameType = gameType == null ? GameType.values()[GameType.values().length - 1] : null;
 
             else gameType = GameType.values()[nextSlot];
 
@@ -139,8 +139,8 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
         }
 
-        Economy economy = ServerFest.getPlugin().getEconomy();
-        if (economy != null) {
+        Wallet wallet = ServerFest.getPlugin().getWallet();
+        if (wallet != null) {
             inventory.setItem(CHALLENGER_CURRENCY_SLOT, createCurrencyBetItem(challenger, 0));
             inventory.setItem(OPPONENT_CURRENCY_SLOT, createCurrencyBetItem(opponent, 0));
 
@@ -166,12 +166,13 @@ public class DuelConfirmationGUI extends ActionInventory {
                         if (input.isEmpty()) return;
 
                         double value = input.get();
+                        if(value < 0) value = 0;
 
-                        if (!economy.has(player, value)) {
+                        if (!wallet.has(player, value)) {
                             player.playSound(player, Sound.ENTITY_ITEM_BREAK, 1f, 0.5f);
                             playCurrencyChangeSound(other(player));
 
-                            value = Math.max(0, economy.getBalance(player));
+                            value = Math.max(0, wallet.getBalance(player));
                         } else {
                             both().forEach(DuelConfirmationGUI::playCurrencyChangeSound);
                         }
@@ -322,14 +323,14 @@ public class DuelConfirmationGUI extends ActionInventory {
     }
 
     private ItemStack createCurrencyBetItem(Player player, double amount) {
-        Economy economy = ServerFest.getPlugin().getEconomy();
-        if (economy == null)
+        Wallet wallet = ServerFest.getPlugin().getWallet();
+        if (wallet == null)
             return getFillItem();
 
         ItemStack item = ItemStack.of(Material.SUNFLOWER, (int) Math.ceil(Math.clamp(amount, 1, 99)));
         item.editMeta(meta -> {
             meta.itemName(Component.text("Bet: ", NamedTextColor.GRAY)
-                    .append(Component.text(economy.format(amount), NamedTextColor.GOLD))
+                    .append(Component.text(wallet.format(amount), NamedTextColor.GOLD))
             );
             meta.lore(ItemUtils.applyDefaultLoreStyle(Component.text("Bet of ", NamedTextColor.DARK_GRAY)
                             .append(player.name()),

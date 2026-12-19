@@ -267,12 +267,12 @@ public class FestCreationGUI extends ActionInventory {
                 } else {
                     FixedDateScheduled.create(festType, gameType, minPlayers, maxPlayers, time, winnerReward);
                 }
-
-                if (event.getWhoClicked() instanceof Player player)
-                    player.getScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
-                        new FestCalendarGUI().openInventory(player);
-                    }, null, 1);
             }
+
+            if (event.getWhoClicked() instanceof Player player)
+                player.getScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+                    new FestCalendarGUI().openInventory(player);
+                }, null, 1);
 
             inventory.close();
         }, Sound.ENTITY_PLAYER_LEVELUP, 1, 1);
@@ -398,7 +398,7 @@ public class FestCreationGUI extends ActionInventory {
                 Component.text("Reward: ", NamedTextColor.GRAY)
                         .append(Component.text(String.valueOf(winnerReward), NamedTextColor.GOLD)),
                 ItemUtils.applyDefaultLoreStyle(
-                        Component.text(ServerFest.getPlugin().getEconomy().currencyNamePlural(), NamedTextColor.YELLOW)
+                        Component.text(ServerFest.getPlugin().getWallet().currencyNamePlural(), NamedTextColor.YELLOW)
                                 .append(Component.text(" handed out to the winner(s)", NamedTextColor.WHITE))
                 ));
 

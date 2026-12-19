@@ -11,14 +11,14 @@ import at.gaderman.serverFest.fests.arenas.ArenaManager;
 import at.gaderman.serverFest.fests.rewards.ChampionTitleManager;
 import at.gaderman.serverFest.fests.schedule.FestCalendar;
 import at.gaderman.serverFest.libs.PAPIExpansion;
+import at.gaderman.serverFest.libs.vault.VaultWallet;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.management.WorldManager;
 import at.gaderman.serverFest.utils.UpdateChecker;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
-import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -28,7 +28,7 @@ public final class ServerFest extends JavaPlugin {
     public static final Component CHAT_PREFIX = buildChatPrefix();
 
     public static ArenaManager arenaManager;
-    private Economy economy;
+    private Wallet wallet;
 
     public static ServerFest getPlugin() {
         return getPlugin(ServerFest.class);
@@ -124,21 +124,17 @@ public final class ServerFest extends JavaPlugin {
         if (getServer().getPluginManager().getPlugin("Vault") == null) {
             return false;
         }
-        RegisteredServiceProvider<Economy> rsp =
-                getServer().getServicesManager().getRegistration(Economy.class);
-        if (rsp == null) {
-            return false;
-        }
-        economy = rsp.getProvider();
-        return economy != null;
+
+        wallet = VaultWallet.tryCreate(this);
+        return wallet != null;
     }
 
-    public @Nullable Economy getEconomy() {
-        return economy;
+    public @Nullable Wallet getWallet() {
+        return wallet;
     }
 
     public boolean hasEconomy() {
-        return economy != null;
+        return wallet != null;
     }
 
 //    @EventHandler
