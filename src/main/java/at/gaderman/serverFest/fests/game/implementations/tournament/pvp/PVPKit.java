@@ -106,6 +106,8 @@ public enum PVPKit {
 
                 if(Material.getMaterial("STONE_SPEAR") != null)
                     inventory.setItem(2, withEnchant(ItemStack.of(Material.STONE_SPEAR), Enchantment.LUNGE, 3));
+                else
+                    inventory.setItem(2, ItemStack.of(Material.WIND_CHARGE, 4));
 
                 inventory.setItem(7, ItemStack.of(Material.ARROW, 8));
                 inventory.setItem(8, ItemStack.of(Material.COOKED_CHICKEN, 8));

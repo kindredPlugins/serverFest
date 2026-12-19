@@ -264,7 +264,9 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
                 resetPlayer(both);
                 both.getInventory().setItem(0, FestItemProvider.SPEC_COMPASS);
-                both.teleportAsync(fest.origin().toCenterLocation());
+                both.teleportAsync(fest.origin().toCenterLocation()).thenRun(() -> {
+                    both.setFireTicks(-1);
+                });
             }, null, teleportDelay);
         });
 
@@ -485,6 +487,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         player.setSaturation(4);
         player.setFoodLevel(20);
         player.setArrowsInBody(0);
+        player.setFireTicks(-1);
 
         if (stateOf(player) == PlayerTournamentState.SPECTATOR)
             changeIntoSpectator(player);

@@ -100,20 +100,22 @@ public final class TitleAnimations {
 
     /// Rebuilds a component for chars [from, to), merging runs that share a style.
     private static Component build(List<StyledChar> chars, int from, int to) {
-        TextComponent.Builder root = Component.text();
+        List<Component> parts = new ArrayList<>();
         StringBuilder run = new StringBuilder();
         Style runStyle = null;
 
         for (int i = from; i < to; i++) {
             StyledChar c = chars.get(i);
             if (runStyle != null && !runStyle.equals(c.style())) {
-                root.append(Component.text(run.toString(), runStyle));
+                parts.add(Component.text(run.toString(), runStyle));
                 run.setLength(0);
             }
             runStyle = c.style();
             run.append(c.text());
         }
-        if (runStyle != null) root.append(Component.text(run.toString(), runStyle));
-        return root.build();
+        if (runStyle != null) parts.add(Component.text(run.toString(), runStyle));
+
+        Component root = Component.empty();
+        return root.children(parts);
     }
 }
