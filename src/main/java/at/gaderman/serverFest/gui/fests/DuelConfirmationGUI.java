@@ -8,18 +8,18 @@ import at.gaderman.serverFest.fests.duel.DuelBet;
 import at.gaderman.serverFest.fests.duel.DuelQueueManager;
 import at.gaderman.serverFest.fests.game.GameType;
 import at.gaderman.serverFest.gui.ActionInventory;
+import at.gaderman.serverFest.gui.input.NumericPlayerInput;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.utils.ItemUtils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -53,6 +53,7 @@ public class DuelConfirmationGUI extends ActionInventory {
     private double challengerCurrencyBet;
     private double opponentCurrencyBet;
 
+    private boolean nonCancelFlag;
     private boolean cancelled;
 
     //region Init
@@ -68,8 +69,6 @@ public class DuelConfirmationGUI extends ActionInventory {
     private void initInv() {
         fillWithFillItem();
 
-        //inventory.setItem(4, duelIcon());
-
         inventory.setItem(CHALLENGER_ACCEPT_SLOT - 9, playerHead(challenger));
         inventory.setItem(OPPONENT_ACCEPT_SLOT - 9, playerHead(opponent));
 
@@ -80,7 +79,7 @@ public class DuelConfirmationGUI extends ActionInventory {
             if (nextSlot >= GameType.values().length)
                 gameType = null;
             else if (nextSlot < 0)
-                gameType = GameType.values()[GameType.values().length - 1];
+                gameType = gameType == null ? GameType.values()[GameType.values().length - 1] : null;
 
             else gameType = GameType.values()[nextSlot];
 
@@ -89,7 +88,7 @@ public class DuelConfirmationGUI extends ActionInventory {
             opponentAccepted = false;
             updateAcceptance();
 
-            List.of(challenger, opponent).forEach(player -> player.playSound(player, Sound.ENTITY_CHICKEN_EGG, 1f, 1f));
+            both().forEach(player -> player.playSound(player, Sound.ENTITY_CHICKEN_EGG, 1f, 1f));
         });
 
         updateAcceptance();
@@ -103,8 +102,10 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
 
             challengerAccepted = !challengerAccepted;
-            List.of(challenger, opponent).forEach(listener -> listener.playSound(player, challengerAccepted ?
-                    Sound.BLOCK_NOTE_BLOCK_PLING : Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 1f));
+            both().forEach(both -> {
+                if(challengerAccepted) playAcceptSound(both);
+                else playRevokeSound(both);
+            });
 
             updateAcceptance();
         });
@@ -118,8 +119,10 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
 
             opponentAccepted = !opponentAccepted;
-            List.of(challenger, opponent).forEach(listener -> listener.playSound(player, opponentAccepted ?
-                    Sound.BLOCK_NOTE_BLOCK_PLING : Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 1f));
+            both().forEach(both -> {
+                if(opponentAccepted) playAcceptSound(both);
+                else playRevokeSound(both);
+            });
 
             updateAcceptance();
         });
@@ -136,40 +139,58 @@ public class DuelConfirmationGUI extends ActionInventory {
             }
         }
 
-        Economy economy = ServerFest.getPlugin().getEconomy();
-        if(economy != null){
+        Wallet wallet = ServerFest.getPlugin().getWallet();
+        if (wallet != null) {
             inventory.setItem(CHALLENGER_CURRENCY_SLOT, createCurrencyBetItem(challenger, 0));
             inventory.setItem(OPPONENT_CURRENCY_SLOT, createCurrencyBetItem(opponent, 0));
 
             BiConsumer<InventoryClickEvent, Boolean> betChanger = (event, isChallenger) -> {
-                if(!(event.getWhoClicked() instanceof Player player)) return;
+                if (!(event.getWhoClicked() instanceof Player player)) return;
 
-                if(isChallenger && !player.equals(challenger)) return;
-                if(!isChallenger && !player.equals(opponent)) return;
+                if (isChallenger && !player.equals(challenger)) return;
+                if (!isChallenger && !player.equals(opponent)) return;
 
-                int increment = event.isLeftClick() ? 1 : -1;
-                if(event.isShiftClick()) increment *= 10;
-
-                double bet = isChallenger ? challengerCurrencyBet : opponentCurrencyBet;
-
-                double value = Math.max(bet + increment, 0);
-                if(bet <= 0 && value <= 0){
-                    player.playSound(player, Sound.ENTITY_ITEM_BREAK, 1f, 1f);
-                    return;
+                if (isChallenger && challengerAccepted){
+                    playRevokeSound(other(player));
+                    challengerAccepted = false;
+                }
+                else if(!isChallenger && opponentAccepted){
+                    playRevokeSound(other(player));
+                    opponentAccepted = false;
                 }
 
-                if(!economy.has(player, value)){
-                    player.playSound(player, Sound.ENTITY_ITEM_BREAK, 1f, 0.5f);
-                    value = Math.max(0, economy.getBalance(player));
-                }else {
-                    player.playSound(player, Sound.BLOCK_NETHER_GOLD_ORE_BREAK, 1f, 1f);
-                }
+                updateAcceptance();
 
-                if(isChallenger) challengerCurrencyBet = value;
-                else opponentCurrencyBet = value;
+                new NumericPlayerInput(player, input -> {
+                    try {
+                        if (input.isEmpty()) return;
 
-                inventory.setItem(isChallenger ? CHALLENGER_CURRENCY_SLOT : OPPONENT_CURRENCY_SLOT, createCurrencyBetItem(player, value));
-                resetAcceptance();
+                        double value = input.get();
+                        if(value < 0) value = 0;
+
+                        if (!wallet.has(player, value)) {
+                            player.playSound(player, Sound.ENTITY_ITEM_BREAK, 1f, 0.5f);
+                            playCurrencyChangeSound(other(player));
+
+                            value = Math.max(0, wallet.getBalance(player));
+                        } else {
+                            both().forEach(DuelConfirmationGUI::playCurrencyChangeSound);
+                        }
+
+                        if (isChallenger) challengerCurrencyBet = value;
+                        else opponentCurrencyBet = value;
+
+                        inventory.setItem(isChallenger ? CHALLENGER_CURRENCY_SLOT : OPPONENT_CURRENCY_SLOT, createCurrencyBetItem(player, value));
+                        resetAcceptance();
+                    } finally {
+                        nonCancelFlag = true;
+                        player.closeInventory();
+                        nonCancelFlag = false;
+
+                        if (!cancelled)
+                            openInventory(player);
+                    }
+                });
             };
 
             defineInventoryAction(CHALLENGER_CURRENCY_SLOT, event -> betChanger.accept(event, true));
@@ -178,6 +199,8 @@ public class DuelConfirmationGUI extends ActionInventory {
     }
 
     //endregion
+
+    //region Helper
 
     private void updateAcceptance() {
         inventory.setItem(CHALLENGER_ACCEPT_SLOT, obtainAcceptItem(challenger, challengerAccepted));
@@ -254,16 +277,18 @@ public class DuelConfirmationGUI extends ActionInventory {
         }
     }
 
-    //region Items
-
-    private ItemStack duelIcon() {
-        ItemStack item = ItemStack.of(Material.IRON_SWORD);
-        item.editMeta(meta -> {
-            meta.itemName(Component.text("Duel", NamedTextColor.AQUA));
-            meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-        });
-        return item;
+    private List<Player> both() {
+        return List.of(challenger, opponent);
     }
+
+    private Player other(Player player) {
+        if (player.equals(challenger)) return opponent;
+        else return challenger;
+    }
+
+    //endregion
+
+    //region Items
 
     private ItemStack playerHead(Player player) {
         ItemStack item = ItemUtils.getHeadOfPlayer(player);
@@ -297,22 +322,41 @@ public class DuelConfirmationGUI extends ActionInventory {
         return item;
     }
 
-    private ItemStack createCurrencyBetItem(Player player, double amount){
-        Economy economy = ServerFest.getPlugin().getEconomy();
-        if(economy == null)
+    private ItemStack createCurrencyBetItem(Player player, double amount) {
+        Wallet wallet = ServerFest.getPlugin().getWallet();
+        if (wallet == null)
             return getFillItem();
 
         ItemStack item = ItemStack.of(Material.SUNFLOWER, (int) Math.ceil(Math.clamp(amount, 1, 99)));
         item.editMeta(meta -> {
             meta.itemName(Component.text("Bet: ", NamedTextColor.GRAY)
-                    .append(Component.text(economy.format(amount), NamedTextColor.GOLD))
+                    .append(Component.text(wallet.format(amount), NamedTextColor.GOLD))
             );
             meta.lore(ItemUtils.applyDefaultLoreStyle(Component.text("Bet of ", NamedTextColor.DARK_GRAY)
-                    .append(player.name())));
+                            .append(player.name()),
+                    Component.empty(),
+                    Component.text("Click to enter value", NamedTextColor.YELLOW)));
 
             meta.setEnchantmentGlintOverride(amount > 0);
+            meta.setMaxStackSize(99);
         });
         return item;
+    }
+
+    //endregion
+
+    //region UX
+
+    private static void playAcceptSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1f);
+    }
+
+    private static void playRevokeSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NOTE_BLOCK_BASS, 2f, 1.1f);
+    }
+
+    private static void playCurrencyChangeSound(Player player) {
+        player.playSound(player, Sound.BLOCK_NETHER_GOLD_ORE_BREAK, 1f, 1f);
     }
 
     //endregion
@@ -348,7 +392,7 @@ public class DuelConfirmationGUI extends ActionInventory {
                 placed = placeItemInGrid(gridStart, offer);
             }
 
-            if(placed > 0) resetAcceptance();
+            if (placed > 0) resetAcceptance();
             player.playSound(player, placed > 0 ? Sound.ENTITY_CHICKEN_EGG : Sound.ENTITY_ITEM_BREAK, 1f, 1f);
         } else {
             int rel = event.getSlot() - gridStart;
@@ -357,7 +401,7 @@ public class DuelConfirmationGUI extends ActionInventory {
             int amount = shift ? clicked.getAmount() : right ? (clicked.getAmount() + 1) / 2 : 1;
             int removed = removeFromSlot(event.getSlot(), amount);
 
-            if (removed > 0){
+            if (removed > 0) {
                 player.playSound(player, Sound.ENTITY_CHICKEN_EGG, 1f, 1.25f);
 
                 resetAcceptance();
@@ -365,8 +409,8 @@ public class DuelConfirmationGUI extends ActionInventory {
         }
     }
 
-    private void resetAcceptance(){
-        if(challengerAccepted || opponentAccepted)
+    private void resetAcceptance() {
+        if (challengerAccepted || opponentAccepted)
             List.of(challenger, opponent).forEach(both -> both.playSound(both, Sound.BLOCK_LEVER_CLICK, 1f, 1f));
 
         challengerAccepted = false;
@@ -446,7 +490,7 @@ public class DuelConfirmationGUI extends ActionInventory {
     }
 
     /// collects all items from the grids and set bet currency into a {@link DuelBet}
-    private DuelBet collectBet(){
+    private DuelBet collectBet() {
         List<ItemStack> challengerItems = new ArrayList<>();
         List<ItemStack> opponentItems = new ArrayList<>();
 
@@ -455,11 +499,11 @@ public class DuelConfirmationGUI extends ActionInventory {
                 int index = GRID_START_SLOT + i * 9 + j;
 
                 ItemStack chItem = inventory.getItem(index);
-                if(chItem != null && !chItem.isEmpty())
+                if (chItem != null && !chItem.isEmpty())
                     challengerItems.add(chItem.clone());
 
                 ItemStack opItem = inventory.getItem(index + GRID_OPPONENT_OFFSET);
-                if(opItem != null && !opItem.isEmpty())
+                if (opItem != null && !opItem.isEmpty())
                     opponentItems.add(opItem.clone());
             }
         }
@@ -471,7 +515,7 @@ public class DuelConfirmationGUI extends ActionInventory {
     protected void onSingleClose() {
         super.onSingleClose();
 
-        if (cancelled)
+        if (cancelled || nonCancelFlag)
             return;
 
         if (opponentAccepted && challengerAccepted)
@@ -481,6 +525,8 @@ public class DuelConfirmationGUI extends ActionInventory {
 
         inventory.close();
         List.of(challenger, opponent).forEach(player -> {
+            player.closeInventory();
+
             player.sendMessage(ServerFest.CHAT_PREFIX.append(Component.text("Duel cancelled", NamedTextColor.RED)));
             player.playSound(player, Sound.ENTITY_WITHER_HURT, 1f, 2f);
         });

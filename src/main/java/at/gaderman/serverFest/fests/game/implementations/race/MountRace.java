@@ -25,14 +25,14 @@ import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDamageTrigger, PlayerVehicleExitTrigger {
+
+    // Water sections are only supported if nautilus are available, in older versions this is not possible
+    public static final boolean WATER_SECTIONS = Material.getMaterial("NAUTILUS_SPAWN_EGG") != null;
 
     private Location trackOrigin;
 
@@ -44,6 +44,8 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
     public @NotNull GameType gameType() {
         return GameType.MOUNT_RACE;
     }
+
+    //region Setup
 
     @Override
     public Location determineOrigin() {
@@ -105,8 +107,7 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
         Location start = getTrackOrigin();
 
         fest.participants().forEach(participant -> {
-            if (participant.getLocation().distanceSquared(start) > 0.01)
-                participant.teleport(start);
+            participant.teleport(start);
 
             spawnHorseFor(participant);
 
@@ -139,6 +140,8 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
                 .append(Component.text(checkPoint, NamedTextColor.GOLD)));
         player.playSound(player, Sound.ENTITY_PLAYER_LEVELUP, 1f, 2f);
     }
+
+    //endregion
 
     //region Player
 
@@ -173,6 +176,8 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
         player.spawnParticle(Particle.WHITE_SMOKE, location, 50, 0.5, 0.5, 0.5, 0.1f);
         player.playSound(location, Sound.ENTITY_ZOMBIE_VILLAGER_CONVERTED, 1f, 2f);
 
+        Vector velocity = vehicle.getVelocity();
+
         mounts.remove(vehicle);
         vehicle.remove();
 
@@ -180,6 +185,10 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             spawnNautilusFor(player);
         else
             spawnHorseFor(player);
+
+        Entity newVehicle = player.getVehicle();
+        if (newVehicle != null)
+            newVehicle.setVelocity(velocity);
     }
 
     private void spawnHorseFor(Player player) {
@@ -194,9 +203,8 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             horse.setPersistent(false);
             mounts.add(horse);
 
-            //TODO: readd mount switcher later on, but v1.0 cannot handle such a complex path, just horse will be used for now
-
-            // scheduleMountSwitcher(player, horse);
+            if (WATER_SECTIONS)
+                scheduleMountSwitcher(player, horse);
         });
     }
 
@@ -219,7 +227,6 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
 
     public static final int CHECKPOINT_COUNT = 10;
     public static final int TRACK_DIAMETER = 2;
-    public static final int MAX_TRACK_HEIGHT_CHANGE = 3;
     public static final double GATE_SIZE = TRACK_DIAMETER * 2 + 3;
 
     private void buildTrack(CompletableFuture<Void> future) {
@@ -234,8 +241,6 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
     private static final int MAX_CUT_DEPTH = 3;
     private static final int REPOSITION_STEP = 6;
     private static final int REPOSITION_MAX = 24;
-
-    private record TrackPlan(Location target, List<TrackPoint> path, int[] levels, int maxCut) {}
 
     private void buildTrackSection(CompletableFuture<Void> future, World world, Location lastLocation,
                                    int trackDiameter, double gateSize, int checkpointCount, int index) {
@@ -269,12 +274,20 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
 
             TrackPlan plan = null;
             for (Location target : targets) {
-                TrackPlan candidate = planTrack(world, sectionStart, target, startLevel);
-                if (plan == null || candidate.maxCut() < plan.maxCut())
+                TrackPlan candidate = planTrack(world, sectionStart, target, startLevel, index == 0, index == checkpointCount - 1);
+                if (plan == null || candidate.score() < plan.score())
                     plan = candidate;
-                if (plan.maxCut() <= MAX_CUT_DEPTH)
+                if (plan.score() <= MAX_CUT_DEPTH)
                     break;
             }
+
+//            int waterPoints = 0;
+//            for (boolean w : plan.water()) if (w) waterPoints++;
+//            ServerFest.getPlugin().getLogger().info("[MountRace] section " + index
+//                    + " points=" + plan.path().size()
+//                    + " waterPoints=" + waterPoints
+//                    + " endsDeep=" + plan.endsInDeepWater()
+//                    + " score=" + plan.score());
 
             Set<ChunkPos> chosenChunks = getRequiredChunks(plan.path());
             resolvedChunks.forEach(chunk -> {
@@ -288,8 +301,7 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             if (index == 0 && !path.isEmpty()) {
                 BlockPos first = path.getFirst().center();
 
-                Location actualOrigin = new Location(
-                        world,
+                Location actualOrigin = new Location(world,
                         first.x() + 0.5,
                         levels[0] + 0.5,
                         first.z() + 0.5,
@@ -301,6 +313,9 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             }
 
             for (int i = 0; i < path.size(); i++) {
+                if (plan.water()[i])
+                    continue;
+
                 TrackPoint point = path.get(i);
                 int level = levels[i];
 
@@ -324,7 +339,7 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             newLocation.setY(endLevel);
             checkPoint.location().set(newLocation.getX(), endLevel, newLocation.getZ());
 
-            if(index == 0)
+            if (index == 0)
                 fest.origin().set(newLocation.getX(), newLocation.getY(), newLocation.getZ());
 
             blockTracker.save();
@@ -337,16 +352,19 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
         });
     }
 
-    private TrackPlan planTrack(World world, Location from, Location target, int startLevel) {
+    private TrackPlan planTrack(World world, Location from, Location target, int startLevel, boolean first, boolean last) {
         List<TrackPoint> path = createPath(from, target);
         int n = path.size();
         if (n == 0)
-            return new TrackPlan(target, path, new int[0], 0);
+            return new TrackPlan(target, path, new int[0], 0, new boolean[0], false);
 
         int[] terrain = new int[n];
+        int[] depth = new int[n];
         for (int i = 0; i < n; i++) {
             BlockPos c = path.get(i).center();
-            terrain[i] = getTrackSurfaceY(world, c.x(), c.z());
+            Surface s = scanSurface(world, c.x(), c.z());
+            terrain[i] = s.y();
+            depth[i] = s.waterDepth();
         }
 
         double[] envelope = new double[n];
@@ -369,7 +387,32 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
             maxCut = Math.max(maxCut, terrain[i] - level);
         }
 
-        return new TrackPlan(target, path, levels, maxCut);
+        boolean[] water = WATER_SECTIONS ? markWaterRuns(depth, first, last) : new boolean[n];
+        boolean endDeep = WATER_SECTIONS && last && depth[n - 1] >= MIN_WATER_DEPTH;
+        return new TrackPlan(target, path, levels, maxCut, water, endDeep);
+    }
+
+    private boolean[] markWaterRuns(int[] depth, boolean first, boolean last) {
+        int n = depth.length;
+        boolean[] water = new boolean[n];
+        int i = 0;
+        while (i < n) {
+            if (depth[i] < MIN_WATER_DEPTH) {
+                i++;
+                continue;
+            }
+            int start = i;
+            while (i < n && depth[i] >= MIN_WATER_DEPTH) i++;
+
+            boolean keepsLand = (start == 0 && first) || (i == n && last);
+            if (keepsLand) continue;
+
+            boolean continuesBefore = start == 0 && !first;
+            boolean continuesAfter = i == n && !last;
+            if (continuesBefore || continuesAfter || i - start >= MIN_WATER_RUN)
+                Arrays.fill(water, start, i, true);
+        }
+        return water;
     }
 
     private List<Location> createCandidateTargets(World world, Location from, double x, double z) {
@@ -392,8 +435,12 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
         return targets;
     }
 
-    private int getTrackSurfaceY(World world, int x, int z) {
+    private static final int MIN_WATER_DEPTH = 3;
+    private static final int MIN_WATER_RUN = 8;
+
+    private Surface scanSurface(World world, int x, int z) {
         int waterSurfaceY = Integer.MIN_VALUE;
+        boolean topIsWater = false;
 
         for (int y = world.getMaxHeight() - 1; y >= world.getMinHeight(); y--) {
             Block block = world.getBlockAt(x, y, z);
@@ -403,21 +450,29 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
                 continue;
 
             if (block.isLiquid()) {
-                if (waterSurfaceY == Integer.MIN_VALUE)
+                if (waterSurfaceY == Integer.MIN_VALUE) {
                     waterSurfaceY = y;
+                    topIsWater = type == Material.WATER;
+                }
                 continue;
             }
 
             if (isTreePart(type) || block.isPassable())
                 continue;
 
-            return waterSurfaceY == Integer.MIN_VALUE ? y + 1 : waterSurfaceY + 1;
+            if (waterSurfaceY == Integer.MIN_VALUE)
+                return new Surface(y + 1, 0);
+            return new Surface(waterSurfaceY + 1, topIsWater ? waterSurfaceY - y : 0);
         }
 
         if (waterSurfaceY != Integer.MIN_VALUE)
-            return waterSurfaceY + 1;
+            return new Surface(waterSurfaceY + 1,
+                    topIsWater ? waterSurfaceY - world.getMinHeight() + 1 : 0);
+        return new Surface(world.getMinHeight() + 1, 0);
+    }
 
-        return world.getMinHeight() + 1;
+    private int getTrackSurfaceY(World world, int x, int z) {
+        return scanSurface(world, x, z).y();
     }
 
     private boolean isLeaves(Material material) {
@@ -517,7 +572,7 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
         if (fest.game().isRunning() && vehicle.isValid() && !player.getGameMode().isInvulnerable())
             event.setCancelled(true);
 
-        if(!isRunning())
+        if (!isRunning())
             return;
 
         RaceGamePlayerData playerData = (RaceGamePlayerData) getOrCreatePlayerData(player.getUniqueId());
@@ -533,9 +588,29 @@ public class MountRace extends RaceGame<RaceGameArenaLayout> implements PlayerDa
 
     //endregion
 
+    //region Records
+
+    ///  points along the track simplified, holds both center and its side blocks
     public record TrackPoint(BlockPos center, List<BlockPos> sides) {
     }
 
+    /// wrapper for position, maybe obsolete since {@link io.papermc.paper.math.BlockPosition} exists?
     public record BlockPos(int x, int y, int z) {
     }
+
+    /// holds surface information needed to decide where to place the track, waterDepth can alter surface decisions
+    private record Surface(int y, int waterDepth) {
+    }
+
+    /// Holds all information of a plan on how to build the track to the given target
+    /// Directly used to place, already holds info on y levels and water section
+    private record TrackPlan(Location target, List<TrackPoint> path, int[] levels,
+                             int maxCut, boolean[] water, boolean endsInDeepWater) {
+
+        int score() {
+            return maxCut + (endsInDeepWater ? 100 : 0);
+        }
+    }
+
+    //endregion
 }

@@ -11,11 +11,11 @@ import at.gaderman.serverFest.fests.duel.DuelBet;
 import at.gaderman.serverFest.fests.game.FestGame;
 import at.gaderman.serverFest.fests.game.GameType;
 import at.gaderman.serverFest.fests.game.triggers.TriggerListener;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.management.WorldManager;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -306,48 +306,20 @@ public class Fest {
 
     private void registerRewardCallback() {
         this.game.addWinnerCallback(winners -> {
-            Economy economy = ServerFest.getPlugin().getEconomy();
-            if (economy == null || winners.isEmpty()) return;
+            Wallet wallet = ServerFest.getPlugin().getWallet();
+            if (wallet == null || winners.isEmpty()) return;
 
             double rewardSplit = winnerReward / winners.size();
             winners.forEach(winner -> {
-                economy.depositPlayer(winner, rewardSplit);
+                wallet.depositPlayer(winner, rewardSplit);
                 winner.sendMessage(ServerFest.CHAT_PREFIX
                         .append(Component.text("Received ", NamedTextColor.WHITE))
-                        .append(Component.text(economy.format(rewardSplit), NamedTextColor.GOLD))
+                        .append(Component.text(wallet.format(rewardSplit), NamedTextColor.GOLD))
                         .append(Component.text(" as reward for winning", NamedTextColor.WHITE))
                 );
                 winner.playSound(winner, Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, 1f);
             });
         });
-    }
-
-    private void scheduleMaxTimeTask() {
-        int warnTime = 30;
-
-        maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
-            participants().forEach(participant -> {
-                participant.playSound(participant, Sound.ENTITY_WITHER_AMBIENT, 1f, 0.3f);
-                participant.sendMessage(Component.text("This fest will terminate in 30 seconds due to lasting too long", NamedTextColor.RED));
-            });
-
-            maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
-                maxTimeTask = null;
-
-                //fest is already celebrating winner, should not be terminated now, over soon anyway
-                if (!game.isRunning())
-                    return;
-
-                ServerFest.getPlugin().getLogger().info("Fest " + uuid + " was forcefully stopped as it lasted longer than 5 minutes");
-                List<Player> participants = participants();
-                game.stop();
-
-                participants.forEach(participant -> {
-                    participant.playSound(participant, Sound.ENTITY_WITHER_DEATH, 1f, 0.3f);
-                    participant.sendMessage(Component.text("Terminated this fest as it took over 5 minutes to complete.", NamedTextColor.RED));
-                });
-            }, warnTime * 20);
-        }, (GeneralConfig.getInstance().maxFestDuration() - warnTime) * 20L);
     }
 
     private static Location adjustLocationToCenterOfChunk(Location location) {
@@ -357,6 +329,48 @@ public class Fest {
         location.setX(centerX + 0.5);
         location.setZ(centerZ + 0.5);
         return location;
+    }
+
+    //endregion
+
+    //region Timeout
+
+    /// Resets the fest timeout task
+    public void resetTimeout(){
+        if(maxTimeTask != null)
+            maxTimeTask.cancel();
+
+        scheduleMaxTimeTask();
+    }
+
+    private void scheduleMaxTimeTask() {
+        int warnTime = 30;
+
+        maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+            if(!game.isRunning()) return;
+
+            participants().forEach(participant -> {
+                participant.playSound(participant, Sound.ENTITY_WITHER_AMBIENT, 1f, 0.3f);
+                participant.sendMessage(Component.text("This fest will terminate in 30 seconds if no meaningful event happens due to lasting too long", NamedTextColor.RED));
+            });
+
+            maxTimeTask = Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+                maxTimeTask = null;
+
+                //fest is already celebrating winner, should not be terminated now, over soon anyway
+                if (!game.isRunning())
+                    return;
+
+                ServerFest.getPlugin().getLogger().info("Fest " + uuid + " was forcefully stopped as it remained inactive for too long");
+                List<Player> participants = participants();
+                game.stop();
+
+                participants.forEach(participant -> {
+                    participant.playSound(participant, Sound.ENTITY_WITHER_DEATH, 1f, 0.3f);
+                    participant.sendMessage(Component.text("Terminated this fest as it remained inactive for too long.", NamedTextColor.RED));
+                });
+            }, warnTime * 20);
+        }, (GeneralConfig.getInstance().maxFestDuration() - warnTime) * 20L);
     }
 
     //endregion

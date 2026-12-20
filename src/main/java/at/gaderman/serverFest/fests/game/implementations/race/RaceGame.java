@@ -271,6 +271,7 @@ public abstract class RaceGame<T extends ArenaLayout> extends FestGame<T> implem
     private void advance(ScheduledTask task, Tracker tracker, int reached, int gateCount) {
         tracker.data.setCheckPoint(reached);
         updateBossbar(tracker.player);
+        fest.resetTimeout();
         onPassCheckPoint(tracker.player, reached);
 
         if (reached + 1 >= gateCount)
@@ -336,6 +337,8 @@ public abstract class RaceGame<T extends ArenaLayout> extends FestGame<T> implem
                 Transformation transformation = display.getTransformation();
                 transformation.getScale().set((float) x, (float) y, (float) z);
                 display.setTransformation(transformation);
+
+                display.setViewRange(display.getViewRange() * 2);
 
                 display.setPersistent(false);
                 visualEntities.add(display);

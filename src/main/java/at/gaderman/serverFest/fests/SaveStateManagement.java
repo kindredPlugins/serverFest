@@ -3,12 +3,12 @@ package at.gaderman.serverFest.fests;
 import at.gaderman.serverFest.ServerFest;
 import at.gaderman.serverFest.fests.duel.DuelBet;
 import at.gaderman.serverFest.fests.game.data.PlayerMetaData;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.utils.ItemRemoval;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.PotionContents;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.*;
 import org.bukkit.block.Chest;
 import org.bukkit.entity.Item;
@@ -56,6 +56,7 @@ public class SaveStateManagement {
      * Can be passed a {@link DuelBet} which saves and separates the bet
      */
     public static void savePlayerState(Player player, @Nullable DuelBet duelBet) {
+        player.closeInventory();
         player.saveData();
 
         Inventory enderChest = player.getEnderChest();
@@ -74,11 +75,11 @@ public class SaveStateManagement {
 
             //TODO: potential leak when player is neither opponent nor challenger? cannot throw exception here or save is interrupted!!!
 
-            Economy economy = ServerFest.getPlugin().getEconomy();
-            if (economy != null) {
+            Wallet wallet = ServerFest.getPlugin().getWallet();
+            if (wallet != null) {
                 double withdrawal = isChallenger ? duelBet.challengerCurrencyBet() : duelBet.opponentCurrencyBet();
                 player.getPersistentDataContainer().set(SAVE_BET_CURRENCY, PersistentDataType.DOUBLE, withdrawal);
-                economy.withdrawPlayer(player, withdrawal);
+                wallet.withdrawPlayer(player, withdrawal);
             }
 
             List<ItemStack> bet = isChallenger ? duelBet.challengerItems() : duelBet.opponentItems();
@@ -191,9 +192,9 @@ public class SaveStateManagement {
             }
 
             double currencyBet = pdc.getOrDefault(SAVE_BET_CURRENCY, PersistentDataType.DOUBLE, 0.0);
-            Economy economy = ServerFest.getPlugin().getEconomy();
-            if(economy != null && currencyBet > 0)
-                economy.depositPlayer(player, currencyBet);
+            Wallet wallet = ServerFest.getPlugin().getWallet();
+            if(wallet != null && currencyBet > 0)
+                wallet.depositPlayer(player, currencyBet);
         }
         pdc.remove(SAVE_BET_CURRENCY);
 

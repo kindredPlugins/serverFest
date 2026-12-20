@@ -6,32 +6,34 @@ import at.gaderman.serverFest.fests.arenas.ArenaInstance;
 import at.gaderman.serverFest.fests.arenas.ArenaLayout;
 import at.gaderman.serverFest.fests.game.FestGame;
 import at.gaderman.serverFest.fests.game.GameType;
+import at.gaderman.serverFest.fests.game.implementations.tournament.pvp.PVPKit;
+import at.gaderman.serverFest.fests.game.implementations.tournament.pvp.PVPKitVoteGUI;
 import at.gaderman.serverFest.fests.game.interfaces.FestPlayerData;
 import at.gaderman.serverFest.fests.game.triggers.action.PlayerDeathTrigger;
 import at.gaderman.serverFest.fests.game.triggers.damage.PlayerDamageTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerDropItemTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerInventoryClickTrigger;
 import at.gaderman.serverFest.fests.game.triggers.inventory.PlayerPickupItemTrigger;
+import at.gaderman.serverFest.fests.game.triggers.passive.PlayerRegainHealthTrigger;
 import at.gaderman.serverFest.fests.game.triggers.prefabs.NoBlockManipulationPrefab;
 import at.gaderman.serverFest.fests.items.FestItemProvider;
+import at.gaderman.serverFest.utils.ItemUtils;
+import at.gaderman.serverFest.utils.TitleAnimations;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.title.TitlePart;
 import org.bukkit.*;
 import org.bukkit.block.Block;
-import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.Firework;
-import org.bukkit.entity.Item;
-import org.bukkit.entity.Player;
+import org.bukkit.entity.*;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.FireworkMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -45,13 +47,18 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManipulationPrefab,
-        PlayerDamageTrigger, PlayerDeathTrigger, PlayerPickupItemTrigger, PlayerDropItemTrigger, PlayerInventoryClickTrigger {
+        PlayerDamageTrigger, PlayerDeathTrigger, PlayerPickupItemTrigger, PlayerDropItemTrigger,
+        PlayerInventoryClickTrigger, PlayerRegainHealthTrigger {
 
     private final List<FaceOff> activeFaceOffs = new ArrayList<>();
     private final List<Arena> arenas = new ArrayList<>();
 
     private int arenasUsedForRound;
     private boolean isBattlePhase;
+
+    private PVPKit kit;
+    private final PVPKitVoteGUI kitVoteGUI = new PVPKitVoteGUI();
+    private final ItemStack kitVoteItem = createKitVoteItem();
 
     public PVPTournament(Fest fest, ArenaInstance arenaInstance) {
         super(fest, arenaInstance);
@@ -77,14 +84,38 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
     }
 
     @Override
+    public void onPlayersJoinedWorld() {
+        super.onPlayersJoinedWorld();
+        fest.participants().forEach(participant -> {
+            participant.getInventory().setItem(0, kitVoteItem);
+            participant.sendActionBar(Component.text("Vote for your preferred kit", NamedTextColor.GOLD));
+        });
+    }
+
+    @Override
     protected Component startTitle() {
-        return Component.text("Waiting...", NamedTextColor.GOLD);
+        return Component.text("Choosing Kit...", NamedTextColor.GRAY);
+    }
+
+    @Override
+    protected int countdownSeconds() {
+        return 15;
     }
 
     @Override
     protected void onCountdownComplete() {
-        startFaceOffs();
-        fest.participants().forEach(this::addActionBarSchedule);
+        fest.participants().forEach(participant -> participant.getInventory().clear());
+        kit = kitVoteGUI.obtainWinningKit();
+
+        TitleAnimations.spreadFromCenter(kit.displayName(), Component.text("Chosen Kit", NamedTextColor.GRAY), fest.participants(), 20, 80);
+        fest.participants().forEach(participant -> {
+            participant.playSound(participant, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 1f, 1f);
+        });
+
+        Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+            startFaceOffs();
+            fest.participants().forEach(this::addActionBarSchedule);
+        }, 80);
     }
 
     @Override
@@ -116,11 +147,16 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         firework.setFireworkMeta(meta);
     }
 
+    @Override
+    protected @NonNull FestPlayerData createPlayerData(UUID uuid) {
+        return new TournamentData(uuid);
+    }
+
     //region Organization
 
     private final Map<FaceOff, Arena> arenaPerDuelMap = new HashMap<>();
 
-    //TODO: for testing purposes to be able to play alone, remote later
+    // used in testing purposes and to allow a dev test by artificially increasing the arenas to generate
     private int bonusFaceOffs;
 
     private void groupIntoFaceOffs() {
@@ -165,6 +201,8 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
     }
 
     private void startFaceOffs() {
+        fest.resetTimeout();
+
         if (checkIfFaceOffWinnerIsAlreadyDecided())
             return;
 
@@ -206,7 +244,18 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
      * Handles removing an active faceOff in a way where it will automatically trigger the next round if it was the last to finish
      */
     private void finishFaceOff(FaceOff faceOff) {
+        fest.resetTimeout();
         activeFaceOffs.remove(faceOff);
+
+        int teleportDelay = 20;
+
+        Arena arena = arenaPerDuelMap.get(faceOff);
+        if(arena != null){
+            Bukkit.getGlobalRegionScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
+                if(isRunning())
+                    cleanArena(arena);
+            }, teleportDelay + 1);
+        }
 
         faceOff.activePlayers(fest).forEach(both -> {
             both.getScheduler().runDelayed(ServerFest.getPlugin(), _ -> {
@@ -215,8 +264,10 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
                 resetPlayer(both);
                 both.getInventory().setItem(0, FestItemProvider.SPEC_COMPASS);
-                both.teleportAsync(fest.origin().toCenterLocation());
-            }, null, 20);
+                both.teleportAsync(fest.origin().toCenterLocation()).thenRun(() -> {
+                    both.setFireTicks(-1);
+                });
+            }, null, teleportDelay);
         });
 
         if (activeFaceOffs.isEmpty()) {
@@ -251,23 +302,27 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         }
     }
 
-    private static final int BATTLE_TIME = 30 * 20;
     private int remainingBattleTicks;
 
     private void startBattlePhase() {
-        remainingBattleTicks = BATTLE_TIME;
+        remainingBattleTicks = kit.battleDuration();
 
         //TODO: add proper folia regions for players themselves
         Bukkit.getGlobalRegionScheduler().runAtFixedRate(ServerFest.getPlugin(), task -> {
+            if(!isRunning()){
+                task.cancel();
+                return;
+            }
+
             if (remainingBattleTicks <= 0) {
 
                 activeFaceOffs.stream().toList().forEach(faceOff -> {
                     Player loser = null;
 
                     if (faceOff.player1.getHealth() > faceOff.player2.getHealth())
-                        loser = faceOff.player1;
-                    else if (faceOff.player2.getHealth() > faceOff.player1.getHealth())
                         loser = faceOff.player2;
+                    else if (faceOff.player2.getHealth() > faceOff.player1.getHealth())
+                        loser = faceOff.player1;
 
                     if (loser != null) {
                         loser.kill();
@@ -315,8 +370,20 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     //endregion
 
-    //region Player Options
+    //region Kit Vote
 
+    private ItemStack createKitVoteItem() {
+        return ItemUtils.createWithBasicName(Material.CHEST, Component.text("Vote for a Kit", NamedTextColor.GOLD));
+    }
+
+    private void onVoteInteract(Player player) {
+        player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1f);
+        kitVoteGUI.openInventory(player);
+    }
+
+    //endregion
+
+    //region Player Options
 
     @Override
     public void onLeave(Player player) {
@@ -373,17 +440,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     private void quipWithKit(Player player) {
         resetPlayer(player);
-
-        //TODO: add some sort of kit object or something that decides the kit which implements filing inv
-        PlayerInventory inv = player.getInventory();
-        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
-        sword.addEnchantment(Enchantment.SHARPNESS, 2);
-        inv.setItem(0, sword);
-
-        inv.setHelmet(ItemStack.of(Material.DIAMOND_HELMET));
-        inv.setChestplate(ItemStack.of(Material.DIAMOND_CHESTPLATE));
-        inv.setLeggings(ItemStack.of(Material.DIAMOND_LEGGINGS));
-        inv.setBoots(ItemStack.of(Material.DIAMOND_BOOTS));
+        kit.equipPlayer(player);
     }
 
     private void playWinDuel(Player winner) {
@@ -429,6 +486,8 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         player.setHealth(20);
         player.setSaturation(4);
         player.setFoodLevel(20);
+        player.setArrowsInBody(0);
+        player.setFireTicks(-1);
 
         if (stateOf(player) == PlayerTournamentState.SPECTATOR)
             changeIntoSpectator(player);
@@ -520,9 +579,9 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         });
     }
 
-    private static final int ARENA_WIDTH = 11;
-    private static final int ARENA_LENGTH = 25;
-    private static final int ARENA_HEIGHT = 7;
+    private static final int ARENA_WIDTH = 17;
+    private static final int ARENA_LENGTH = 31;
+    private static final int ARENA_HEIGHT = 9;
     private static final int GALLERY_WIDTH = 5;
     private static final int HUB_WIDTH = ARENA_WIDTH + GALLERY_WIDTH;
     private static final int HUB_LENGTH = ARENA_LENGTH;
@@ -609,7 +668,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
             Location spawnTwo = origin.clone().add(xOffset, 1, ARENA_LENGTH * 0.2).toCenterLocation();
             spawnOne.setYaw(180);
 
-            arenas.add(new Arena(spawnOne, spawnTwo, spectatorPoint));
+            arenas.add(new Arena(origin.clone(), spawnOne, spawnTwo, spectatorPoint));
 
             for (int x = 0; x < ARENA_WIDTH; x++) {
                 for (int z = 0; z < ARENA_LENGTH; z++) {
@@ -670,6 +729,64 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
                 , (float) arenas.size() / activeFaceOffs.size());
     }
 
+    private CompletableFuture<Void> cleanArena(Arena arena) {
+        Location origin = arena.origin();
+        World world = origin.getWorld();
+
+        int minX = origin.getBlockX() + 1;
+        int maxX = origin.getBlockX() + ARENA_WIDTH - 2;
+        int minZ = origin.getBlockZ() + 1;
+        int maxZ = origin.getBlockZ() + ARENA_LENGTH - 2;
+        int minY = origin.getBlockY() + 1;
+        int maxY = origin.getBlockY() + ARENA_HEIGHT - 2;
+
+        List<CompletableFuture<Void>> tasks = new ArrayList<>();
+
+        for (int chunkX = Math.floorDiv(minX, 16); chunkX <= Math.floorDiv(maxX, 16); chunkX++) {
+            for (int chunkZ = Math.floorDiv(minZ, 16); chunkZ <= Math.floorDiv(maxZ, 16); chunkZ++) {
+                int fromX = Math.max(minX, chunkX * 16), toX = Math.min(maxX, chunkX * 16 + 15);
+                int fromZ = Math.max(minZ, chunkZ * 16), toZ = Math.min(maxZ, chunkZ * 16 + 15);
+
+                CompletableFuture<Void> cleanTask = new CompletableFuture<>();
+                tasks.add(cleanTask);
+
+                int finalChunkX = chunkX;
+                int finalChunkZ = chunkZ;
+                Bukkit.getRegionScheduler().run(ServerFest.getPlugin(), world, chunkX, chunkZ, _ -> {
+                    try {
+                        for (int x = fromX; x <= toX; x++) {
+                            for (int z = fromZ; z <= toZ; z++) {
+                                for (int y = minY; y <= maxY; y++) {
+                                    Block block = world.getBlockAt(x, y, z);
+                                    if (!block.getType().isAir())
+                                        block.setType(Material.AIR, false);
+                                }
+                            }
+                        }
+
+                        for (Entity entity : world.getChunkAt(finalChunkX, finalChunkZ).getEntities()) {
+                            if (!(entity instanceof Item || entity instanceof Projectile
+                                    || entity instanceof AreaEffectCloud || entity instanceof TNTPrimed
+                                    || entity instanceof FallingBlock))
+                                continue;
+
+                            Location loc = entity.getLocation();
+                            if (loc.getX() >= minX && loc.getX() < maxX + 1
+                                    && loc.getZ() >= minZ && loc.getZ() < maxZ + 1
+                                    && loc.getY() >= minY && loc.getY() < maxY + 1)
+                                entity.remove();
+                        }
+                        cleanTask.complete(null);
+                    } catch (Throwable t) {
+                        cleanTask.completeExceptionally(t);
+                    }
+                });
+            }
+        }
+
+        return CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new));
+    }
+
     //endregion
 
     //region Event Handling
@@ -718,11 +835,17 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         if (!event.getAction().isRightClick())
             return;
 
-        if (item == null || !item.equals(FestItemProvider.SPEC_COMPASS))
+        if (item == null)
             return;
 
-        new ArenaSpectateGUI(this, activeFaceOffs).openInventory(player);
-        player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1.45f);
+        if (item.equals(kitVoteItem)) {
+            event.setCancelled(true);
+            onVoteInteract(player);
+
+        } else if (item.equals(FestItemProvider.SPEC_COMPASS)) {
+            new ArenaSpectateGUI(this, activeFaceOffs).openInventory(player);
+            player.playSound(player, Sound.BLOCK_CHEST_OPEN, 1f, 1.45f);
+        }
     }
 
     @Override
@@ -749,6 +872,14 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         event.setCancelled(true);
     }
 
+    @Override
+    public void onPlayerRegainHealth(EntityRegainHealthEvent event, Player player) {
+        if (kit == null) return;
+
+        if (event.getRegainReason() == EntityRegainHealthEvent.RegainReason.SATIATED)
+            event.setCancelled(!kit.hasRegeneration());
+    }
+
     //endregion
 
     //region Helpers
@@ -768,10 +899,7 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
 
     //endregion
 
-    @Override
-    protected @NonNull FestPlayerData createPlayerData(UUID uuid) {
-        return new TournamentData(uuid);
-    }
+    //region Records
 
     public record FaceOff(Player player1, Player player2) {
         public List<Player> players() {
@@ -783,6 +911,8 @@ public class PVPTournament extends FestGame<ArenaLayout> implements NoBlockManip
         }
     }
 
-    public record Arena(Location player1Spawn, Location player2Spawn, Location spectatorPoint) {
+    public record Arena(Location origin, Location player1Spawn, Location player2Spawn, Location spectatorPoint) {
     }
+
+    //endregion
 }

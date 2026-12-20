@@ -81,11 +81,13 @@ public class ActionInventory implements InventoryHolder, Listener {
         return item;
     }
 
+    /// Fills the whole inventory with {@link #getFillItem()}
     protected void fillWithFillItem() {
         for (int i = 0; i < inventory.getSize(); i++)
             inventory.setItem(i, getFillItem());
     }
 
+    /// Fills all empty/air slots with clear (light gray) version of {@link #getFillItem()}
     protected void fillEmptyWithClearFill() {
         for (int i = 0; i < inventory.getSize(); i++) {
             ItemStack presentItem = inventory.getItem(i);

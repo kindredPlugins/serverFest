@@ -2,20 +2,17 @@ package at.gaderman.serverFest.fests.duel;
 
 import at.gaderman.serverFest.ServerFest;
 import at.gaderman.serverFest.fests.SaveStateManagement;
+import at.gaderman.serverFest.libs.vault.Wallet;
 import at.gaderman.serverFest.utils.ItemRemoval;
-import at.gaderman.serverFest.utils.ItemUtils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Sound;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -53,25 +50,25 @@ public record DuelBet(Player challenger, Player opponent,
             );
         }
 
-        Economy economy = ServerFest.getPlugin().getEconomy();
+        Wallet wallet = ServerFest.getPlugin().getWallet();
         double currencyPayOut = challengerCurrencyBet + opponentCurrencyBet;
-        if (economy != null && currencyPayOut > 0) {
-            economy.depositPlayer(player, currencyPayOut);
+        if (wallet != null && currencyPayOut > 0) {
+            wallet.depositPlayer(player, currencyPayOut);
             player.sendMessage(ServerFest.CHAT_PREFIX
                     .append(Component.text("Received ", NamedTextColor.WHITE))
-                    .append(Component.text(economy.format(currencyPayOut), NamedTextColor.GOLD))
+                    .append(Component.text(wallet.format(currencyPayOut), NamedTextColor.GOLD))
                     .append(Component.text(" for winning a duel.", NamedTextColor.WHITE))
             );
         }
     }
 
     public boolean checkIfStillValid(){
-        Economy economy = ServerFest.getPlugin().getEconomy();
-        if(economy != null){
-            if(challengerCurrencyBet > 0 && !economy.has(challenger, challengerCurrencyBet))
+        Wallet wallet = ServerFest.getPlugin().getWallet();
+        if(wallet != null){
+            if(challengerCurrencyBet > 0 && !wallet.has(challenger, challengerCurrencyBet))
                 return false;
 
-            if(opponentCurrencyBet > 0 && !economy.has(opponent, opponentCurrencyBet))
+            if(opponentCurrencyBet > 0 && !wallet.has(opponent, opponentCurrencyBet))
                 return false;
         }
 
